@@ -1,0 +1,343 @@
+services:
+  # Discovery + config centralizada (equivalente a Eureka + Config Server)
+  consul:
+    image: hashicorp/consul:1.19
+    container_name: clinica-ms-consul
+    ports:
+      - "8500:8500"
+    command: agent -dev -client=0.0.0.0 -ui
+    healthcheck:
+      test: ["CMD", "consul", "members"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  # Blacklist de sesiones JWT (compartido por el Gateway y, más adelante, identity-service)
+  redis:
+    image: redis:7-alpine
+    container_name: clinica-ms-redis
+    command: redis-server --requirepass redis_pass
+    ports:
+      - "6380:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "-a", "redis_pass", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  # Puebla Consul KV con la config compartida (JWT, secreto del gateway, Redis)
+  # y la tabla de rutas del Gateway antes de que arranque cualquier servicio.
+  # Equivalente al Config Server ya con sus yaml cargados antes de que Eureka
+  # y los microservicios levanten en el demo Java.
+  config-seed:
+    build:
+      context: .
+      dockerfile: Dockerfile.seed
+    container_name: clinica-ms-config-seed
+    environment:
+      - CONSUL_HOST=consul
+      - CONSUL_PORT=8500
+    depends_on:
+      consul:
+        condition: service_healthy
+
+  gateway:
+    build:
+      context: .
+      dockerfile: gateway/Dockerfile
+    container_name: gateway
+    ports:
+      - "3000:3000"
+    environment:
+      - PORT=3000
+      - CONSUL_HOST=consul
+      - CONSUL_PORT=8500
+      - REDIS_HOST=redis
+      - REDIS_PORT=6379
+      - REDIS_PASSWORD=redis_pass
+    depends_on:
+      consul:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      config-seed:
+        condition: service_completed_successfully
+
+  # Un Postgres, una base de datos lógica por servicio (ver postgres-init/init-databases.sql).
+  postgres:
+    image: postgres:16-alpine
+    container_name: clinica-ms-postgres
+    environment:
+      - POSTGRES_USER=clinica_ms
+      - POSTGRES_PASSWORD=clinica_ms_pass
+      - POSTGRES_DB=postgres
+    ports:
+      - "5433:5432"
+    volumes:
+      - ./postgres-init/init-databases.sql:/docker-entrypoint-initdb.d/init-databases.sql
+      - clinica-ms-pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U clinica_ms"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  identity-service:
+    build:
+      context: .
+      dockerfile: services/identity/Dockerfile
+    container_name: identity-service
+    environment:
+      - PORT=4000
+      - SERVICE_NAME=identity-service
+      - SERVICE_HOST=identity-service
+      - CONSUL_HOST=consul
+      - CONSUL_PORT=8500
+      - DATABASE_URL=postgresql://clinica_ms:clinica_ms_pass@postgres:5432/identity_db
+      - DATABASE_SSL=false
+      - REDIS_HOST=redis
+      - REDIS_PORT=6379
+      - REDIS_PASSWORD=redis_pass
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      consul:
+        condition: service_healthy
+      config-seed:
+        condition: service_completed_successfully
+
+  specialties-service:
+    build:
+      context: .
+      dockerfile: services/specialties/Dockerfile
+    container_name: specialties-service
+    environment:
+      - PORT=4000
+      - SERVICE_NAME=specialties-service
+      - SERVICE_HOST=specialties-service
+      - CONSUL_HOST=consul
+      - CONSUL_PORT=8500
+      - DATABASE_URL=postgresql://clinica_ms:clinica_ms_pass@postgres:5432/specialties_db
+      - DATABASE_SSL=false
+    depends_on:
+      postgres:
+        condition: service_healthy
+      consul:
+        condition: service_healthy
+      config-seed:
+        condition: service_completed_successfully
+
+  doctors-service:
+    build:
+      context: .
+      dockerfile: services/doctors/Dockerfile
+    container_name: doctors-service
+    environment:
+      - PORT=4000
+      - SERVICE_NAME=doctors-service
+      - SERVICE_HOST=doctors-service
+      - CONSUL_HOST=consul
+      - CONSUL_PORT=8500
+      - DATABASE_URL=postgresql://clinica_ms:clinica_ms_pass@postgres:5432/doctors_db
+      - DATABASE_SSL=false
+    depends_on:
+      postgres:
+        condition: service_healthy
+      consul:
+        condition: service_healthy
+      config-seed:
+        condition: service_completed_successfully
+
+  patients-service:
+    build:
+      context: .
+      dockerfile: services/patients/Dockerfile
+    container_name: patients-service
+    environment:
+      - PORT=4000
+      - SERVICE_NAME=patients-service
+      - SERVICE_HOST=patients-service
+      - CONSUL_HOST=consul
+      - CONSUL_PORT=8500
+      - DATABASE_URL=postgresql://clinica_ms:clinica_ms_pass@postgres:5432/patients_db
+      - DATABASE_SSL=false
+    depends_on:
+      postgres:
+        condition: service_healthy
+      consul:
+        condition: service_healthy
+      config-seed:
+        condition: service_completed_successfully
+
+  billing-service:
+    build:
+      context: .
+      dockerfile: services/billing/Dockerfile
+    container_name: billing-service
+    environment:
+      - PORT=4000
+      - SERVICE_NAME=billing-service
+      - SERVICE_HOST=billing-service
+      - CONSUL_HOST=consul
+      - CONSUL_PORT=8500
+      - DATABASE_URL=postgresql://clinica_ms:clinica_ms_pass@postgres:5432/billing_db
+      - DATABASE_SSL=false
+    depends_on:
+      postgres:
+        condition: service_healthy
+      consul:
+        condition: service_healthy
+      config-seed:
+        condition: service_completed_successfully
+
+  tickets-service:
+    build:
+      context: .
+      dockerfile: services/tickets/Dockerfile
+    container_name: tickets-service
+    environment:
+      - PORT=4000
+      - SERVICE_NAME=tickets-service
+      - SERVICE_HOST=tickets-service
+      - CONSUL_HOST=consul
+      - CONSUL_PORT=8500
+      - DATABASE_URL=postgresql://clinica_ms:clinica_ms_pass@postgres:5432/tickets_db
+      - DATABASE_SSL=false
+    depends_on:
+      postgres:
+        condition: service_healthy
+      consul:
+        condition: service_healthy
+      config-seed:
+        condition: service_completed_successfully
+
+  appointments-service:
+    build:
+      context: .
+      dockerfile: services/appointments/Dockerfile
+    container_name: appointments-service
+    environment:
+      - PORT=4000
+      - SERVICE_NAME=appointments-service
+      - SERVICE_HOST=appointments-service
+      - CONSUL_HOST=consul
+      - CONSUL_PORT=8500
+      - DATABASE_URL=postgresql://clinica_ms:clinica_ms_pass@postgres:5432/appointments_db
+      - DATABASE_SSL=false
+    depends_on:
+      postgres:
+        condition: service_healthy
+      consul:
+        condition: service_healthy
+      config-seed:
+        condition: service_completed_successfully
+
+  emergencies-service:
+    build:
+      context: .
+      dockerfile: services/emergencies/Dockerfile
+    container_name: emergencies-service
+    environment:
+      - PORT=4000
+      - SERVICE_NAME=emergencies-service
+      - SERVICE_HOST=emergencies-service
+      - CONSUL_HOST=consul
+      - CONSUL_PORT=8500
+      - DATABASE_URL=postgresql://clinica_ms:clinica_ms_pass@postgres:5432/emergencies_db
+      - DATABASE_SSL=false
+    depends_on:
+      postgres:
+        condition: service_healthy
+      consul:
+        condition: service_healthy
+      config-seed:
+        condition: service_completed_successfully
+
+  cash-register-service:
+    build:
+      context: .
+      dockerfile: services/cash-register/Dockerfile
+    container_name: cash-register-service
+    environment:
+      - PORT=4000
+      - SERVICE_NAME=cash-register-service
+      - SERVICE_HOST=cash-register-service
+      - CONSUL_HOST=consul
+      - CONSUL_PORT=8500
+      - DATABASE_URL=postgresql://clinica_ms:clinica_ms_pass@postgres:5432/cash_register_db
+      - DATABASE_SSL=false
+    depends_on:
+      postgres:
+        condition: service_healthy
+      consul:
+        condition: service_healthy
+      config-seed:
+        condition: service_completed_successfully
+
+  medical-records-service:
+    build:
+      context: .
+      dockerfile: services/medical-records/Dockerfile
+    container_name: medical-records-service
+    environment:
+      - PORT=4000
+      - SERVICE_NAME=medical-records-service
+      - SERVICE_HOST=medical-records-service
+      - CONSUL_HOST=consul
+      - CONSUL_PORT=8500
+      - DATABASE_URL=postgresql://clinica_ms:clinica_ms_pass@postgres:5432/medical_records_db
+      - DATABASE_SSL=false
+    depends_on:
+      postgres:
+        condition: service_healthy
+      consul:
+        condition: service_healthy
+      config-seed:
+        condition: service_completed_successfully
+
+  prescriptions-service:
+    build:
+      context: .
+      dockerfile: services/prescriptions/Dockerfile
+    container_name: prescriptions-service
+    environment:
+      - PORT=4000
+      - SERVICE_NAME=prescriptions-service
+      - SERVICE_HOST=prescriptions-service
+      - CONSUL_HOST=consul
+      - CONSUL_PORT=8500
+      - DATABASE_URL=postgresql://clinica_ms:clinica_ms_pass@postgres:5432/prescriptions_db
+      - DATABASE_SSL=false
+    depends_on:
+      postgres:
+        condition: service_healthy
+      consul:
+        condition: service_healthy
+      config-seed:
+        condition: service_completed_successfully
+
+  pharmacy-service:
+    build:
+      context: .
+      dockerfile: services/pharmacy/Dockerfile
+    container_name: pharmacy-service
+    environment:
+      - PORT=4000
+      - SERVICE_NAME=pharmacy-service
+      - SERVICE_HOST=pharmacy-service
+      - CONSUL_HOST=consul
+      - CONSUL_PORT=8500
+      - DATABASE_URL=postgresql://clinica_ms:clinica_ms_pass@postgres:5432/pharmacy_db
+      - DATABASE_SSL=false
+    depends_on:
+      postgres:
+        condition: service_healthy
+      consul:
+        condition: service_healthy
+      config-seed:
+        condition: service_completed_successfully
+
+volumes:
+  clinica-ms-pgdata:

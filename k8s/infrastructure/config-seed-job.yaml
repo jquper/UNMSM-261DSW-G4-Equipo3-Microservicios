@@ -1,0 +1,27 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: config-seed
+  labels:
+    app: config-seed
+spec:
+  template:
+    metadata:
+      labels:
+        app: config-seed
+    spec:
+      initContainers:
+        - name: wait-for-consul
+          image: busybox:1.36
+          command: ['sh', '-c', 'until nc -z consul 8500; do echo waiting for consul; sleep 2; done;']
+      containers:
+        - name: config-seed
+          image: config-seed:latest
+          imagePullPolicy: IfNotPresent
+          env:
+            - name: CONSUL_HOST
+              value: consul
+            - name: CONSUL_PORT
+              value: "8500"
+      restartPolicy: OnFailure
+  backoffLimit: 4

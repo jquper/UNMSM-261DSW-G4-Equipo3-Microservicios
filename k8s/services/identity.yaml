@@ -1,0 +1,74 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: identity-service
+  labels:
+    app: identity-service
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: identity-service
+  template:
+    metadata:
+      labels:
+        app: identity-service
+    spec:
+      initContainers:
+        - name: wait-for-postgres-and-consul
+          image: busybox:1.36
+          command: ['sh', '-c', 'until nc -z postgres 5432 && nc -z consul 8500; do echo waiting for db and consul; sleep 2; done;']
+      containers:
+        - name: identity-service
+          image: identity-service:latest
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 4000
+              name: http
+          env:
+            - name: PORT
+              value: "4000"
+            - name: SERVICE_NAME
+              value: identity-service
+            - name: SERVICE_HOST
+              value: identity-service
+            - name: CONSUL_HOST
+              value: consul
+            - name: CONSUL_PORT
+              value: "8500"
+            - name: DATABASE_URL
+              value: postgresql://clinica_ms:clinica_ms_pass@postgres:5432/identity_db
+            - name: DATABASE_SSL
+              value: "false"
+            - name: REDIS_HOST
+              value: redis
+            - name: REDIS_PORT
+              value: "6379"
+            - name: REDIS_PASSWORD
+              value: redis_pass
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 4000
+            initialDelaySeconds: 5
+            periodSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 4000
+            initialDelaySeconds: 10
+            periodSeconds: 10
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: identity-service
+  labels:
+    app: identity-service
+spec:
+  ports:
+    - port: 4000
+      targetPort: 4000
+  selector:
+    app: identity-service
+  type: ClusterIP
