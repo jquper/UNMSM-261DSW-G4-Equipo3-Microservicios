@@ -1,11 +1,5 @@
 # Clínica Privada — Microservicios NestJS
 
-Réplica del patrón arquitectónico del demo Java (`microservicios/demo/261DSWSpringMSDemo01Container-master`)
-usando NestJS: **Gateway + Consul (discovery + config) + un microservicio por módulo de dominio**,
-cada uno con su propia base de datos. Ver el plan completo en
-`C:\Users\jquispe4\.claude\plans\warm-discovering-oasis.md` (contexto, inventario de servicios,
-tiers de dependencia y roadmap de fases).
-
 ## Estado actual: Completado (Todos los 12 microservicios e infraestructura listos)
 
 El proyecto cuenta con la implementación completa de los 12 microservicios integrados y compilando limpiamente mediante `npm run build`.
